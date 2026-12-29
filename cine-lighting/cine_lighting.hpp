@@ -29,12 +29,12 @@ inline Vec3 RotateY(const Vec3& v, float degrees) {
     return {v.x * c + v.z * s, v.y, -v.x * s + v.z * c};
 }
 
-// 1. Fiziksel Kamera ve Pozlama (EV100)
+// 1. Physical Camera & Exposure (EV100)
 struct CameraParams {
     float aperture = 2.8f;              // f-stop (N)
-    float shutterSpeed = 1.0f / 48.0f;  // 24 fps, 180 derece obtüratör
+    float shutterSpeed = 1.0f / 48.0f;  // 24 fps, 180-degree shutter
     float iso = 100.0f;
-    float exposureCompensation = 0.0f;  // +/- EV durağı
+    float exposureCompensation = 0.0f;  // +/- EV stops
 };
 
 inline float ComputeEV100(const CameraParams& cam) {
@@ -47,7 +47,7 @@ inline float ComputeExposureScale(const CameraParams& cam) {
     return 1.0f / std::max(maxLuminance, 0.0001f);
 }
 
-// 2. Kelvin Renk Sıcaklığı -> Linear RGB (Shader / UBO için hazır)
+// 2. Kelvin Color Temperature -> Linear RGB (Ready for Shader UBOs)
 inline Vec3 KelvinToLinearRGB(float kelvin) {
     const float temp = std::clamp(kelvin, 1000.0f, 40000.0f) / 100.0f;
     float r = 1.0f, g = 1.0f, b = 1.0f;
@@ -62,56 +62,4 @@ inline Vec3 KelvinToLinearRGB(float kelvin) {
 
     if (temp < 66.0f) {
         b = (temp <= 19.0f)
-                ? 0.0f
-                : std::clamp((138.5177312231f * std::log(temp - 10.0f) - 305.0447927307f) / 255.0f, 0.0f, 1.0f);
-    }
-
-    return {std::pow(r, 2.2f), std::pow(g, 2.2f), std::pow(b, 2.2f)};
-}
-
-// 3. Üç Noktalı Sinematik Işık Kurulumu (Key / Fill / Rim)
-struct LightNode {
-    Vec3 position;
-    Vec3 direction;
-    Vec3 linearColor;
-    float intensityLumens = 1000.0f;
-    float kelvin = 5600.0f;
-    float coneAngleDeg = 45.0f;
-};
-
-struct ThreePointRig {
-    LightNode key;
-    LightNode fill;
-    LightNode rim;
-};
-
-struct RigSettings {
-    float keyLumens = 1500.0f;
-    float keyToFillRatio = 3.0f;  // 3:1 kontrast oranı
-    float rimMultiplier = 1.4f;
-    float keyKelvin = 4200.0f;    // Sıcak ana ışık
-    float fillKelvin = 6500.0f;   // Soğuk dolgu ışığı
-    float rimKelvin = 5600.0f;    // Gün ışığı kontur ışığı
-};
-
-inline ThreePointRig SolveThreePointRig(const Vec3& subjectPos, float subjectYawDeg, const RigSettings& cfg = {}) {
-    auto makeLight = [&](const Vec3& localOffset, float lumens, float kelvin, float coneDeg) -> LightNode {
-        const Vec3 worldPos = subjectPos + RotateY(localOffset, subjectYawDeg);
-        return LightNode{
-            .position = worldPos,
-            .direction = Normalize(subjectPos - worldPos),
-            .linearColor = KelvinToLinearRGB(kelvin),
-            .intensityLumens = lumens,
-            .kelvin = kelvin,
-            .coneAngleDeg = coneDeg
-        };
-    };
-
-    return ThreePointRig{
-        .key  = makeLight({ 1.8f, 1.1f,  1.2f}, cfg.keyLumens, cfg.keyKelvin, 50.0f),
-        .fill = makeLight({-2.1f, 0.4f,  1.5f}, cfg.keyLumens / std::max(cfg.keyToFillRatio, 0.1f), cfg.fillKelvin, 75.0f),
-        .rim  = makeLight({-1.5f, 1.4f, -0.8f}, cfg.keyLumens * cfg.rimMultiplier, cfg.rimKelvin, 35.0f)
-    };
-}
-
-} // namespace cine
+                ? 0
