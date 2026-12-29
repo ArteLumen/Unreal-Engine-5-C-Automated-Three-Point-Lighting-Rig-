@@ -1,0 +1,36 @@
+#include "CineCameraComponent.h"
+#include "Components/RectLightComponent.h"
+#include "Components/SpotLightComponent.h"
+
+void ACinematicLightRig::UpdateRigForSubject(const AActor* TargetSubject, float KeyIntensityLumens) {
+    if (!TargetSubject) return;
+
+    const FVector SubjectLoc = TargetSubject->GetActorLocation();
+    const FRotator SubjectRot = TargetSubject->GetActorRotation();
+
+    // 1. Key Light: Soft area light 45 degrees off-axis and elevated
+    const FVector KeyLoc = SubjectLoc + SubjectRot.RotateVector(FVector(180.0f, 120.0f, 110.0f));
+    KeyLight->SetWorldLocation(KeyLoc);
+    KeyLight->SetWorldRotation((SubjectLoc - KeyLoc).Rotation());
+    KeyLight->SetIntensity(KeyIntensityLumens);
+    KeyLight->SetSourceWidth(120.0f);  // Larger emitter area softens shadow penumbra
+    KeyLight->SetSourceHeight(120.0f);
+    KeyLight->bUseTemperature = true;
+    KeyLight->SetTemperature(4200.0f);
+
+    // 2. Fill Light: 1/3 key intensity (3:1 ratio), cooler sky fill
+    const FVector FillLoc = SubjectLoc + SubjectRot.RotateVector(FVector(210.0f, -150.0f, 40.0f));
+    FillLight->SetWorldLocation(FillLoc);
+    FillLight->SetWorldRotation((SubjectLoc - FillLoc).Rotation());
+    FillLight->SetIntensity(KeyIntensityLumens * 0.33f);
+    FillLight->SetSourceWidth(200.0f);
+    FillLight->bUseTemperature = true;
+    FillLight->SetTemperature(6500.0f);
+
+    // 3. Rim / Back Light: Behind subject to carve silhouette edge
+    const FVector RimLoc = SubjectLoc + SubjectRot.RotateVector(FVector(-150.0f, -80.0f, 145.0f));
+    RimLight->SetWorldLocation(RimLoc);
+    RimLight->SetWorldRotation((SubjectLoc - RimLoc).Rotation());
+    RimLight->SetIntensity(KeyIntensityLumens * 1.4f);
+    RimLight->SetOuterConeAngle(35.0f);
+}
