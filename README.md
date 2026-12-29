@@ -1,4 +1,4 @@
-# UQDgwqVE-6aMBLYLbQv6i5N5y7bC5SajqSjHPzt8UJUqbZ8a-Rig
+# Unreal-Engine-5-C-Automated-Three-Point-Lighting-Rig
 
 A C++20 virtual cinematography lighting and camera rig utility inspired by **CineLight**, focused on automated three-point lighting rigs with optional standalone math helpers for custom renderers.
 
