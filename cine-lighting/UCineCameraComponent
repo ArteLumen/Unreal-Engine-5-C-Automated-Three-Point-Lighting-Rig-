@@ -1,36 +1,65 @@
-#include "CineCameraComponent.h"
-#include "Components/RectLightComponent.h"
-#include "Components/SpotLightComponent.h"
+#pragma once
 
-void ACinematicLightRig::UpdateRigForSubject(const AActor* TargetSubject, float KeyIntensityLumens) {
-    if (!TargetSubject) return;
+#include <algorithm>
+#include <cmath>
+#include <numbers>
 
-    const FVector SubjectLoc = TargetSubject->GetActorLocation();
-    const FRotator SubjectRot = TargetSubject->GetActorRotation();
+namespace cine {
 
-    // 1. Key Light: Soft area light 45 degrees off-axis and elevated
-    const FVector KeyLoc = SubjectLoc + SubjectRot.RotateVector(FVector(180.0f, 120.0f, 110.0f));
-    KeyLight->SetWorldLocation(KeyLoc);
-    KeyLight->SetWorldRotation((SubjectLoc - KeyLoc).Rotation());
-    KeyLight->SetIntensity(KeyIntensityLumens);
-    KeyLight->SetSourceWidth(120.0f);  // Larger emitter area softens shadow penumbra
-    KeyLight->SetSourceHeight(120.0f);
-    KeyLight->bUseTemperature = true;
-    KeyLight->SetTemperature(4200.0f);
+struct Vec3 {
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
 
-    // 2. Fill Light: 1/3 key intensity (3:1 ratio), cooler sky fill
-    const FVector FillLoc = SubjectLoc + SubjectRot.RotateVector(FVector(210.0f, -150.0f, 40.0f));
-    FillLight->SetWorldLocation(FillLoc);
-    FillLight->SetWorldRotation((SubjectLoc - FillLoc).Rotation());
-    FillLight->SetIntensity(KeyIntensityLumens * 0.33f);
-    FillLight->SetSourceWidth(200.0f);
-    FillLight->bUseTemperature = true;
-    FillLight->SetTemperature(6500.0f);
+    constexpr Vec3 operator+(const Vec3& o) const { return {x + o.x, y + o.y, z + o.z}; }
+    constexpr Vec3 operator-(const Vec3& o) const { return {x - o.x, y - o.y, z - o.z}; }
+    constexpr Vec3 operator*(float s) const { return {x * s, y * s, z * s}; }
+};
 
-    // 3. Rim / Back Light: Behind subject to carve silhouette edge
-    const FVector RimLoc = SubjectLoc + SubjectRot.RotateVector(FVector(-150.0f, -80.0f, 145.0f));
-    RimLight->SetWorldLocation(RimLoc);
-    RimLight->SetWorldRotation((SubjectLoc - RimLoc).Rotation());
-    RimLight->SetIntensity(KeyIntensityLumens * 1.4f);
-    RimLight->SetOuterConeAngle(35.0f);
+inline Vec3 Normalize(const Vec3& v) {
+    const float len = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    if (len < 1e-6f) return {0.0f, 0.0f, 1.0f};
+    return {v.x / len, v.y / len, v.z / len};
 }
+
+inline Vec3 RotateY(const Vec3& v, float degrees) {
+    const float rad = degrees * (std::numbers::pi_v<float> / 180.0f);
+    const float c = std::cos(rad);
+    const float s = std::sin(rad);
+    return {v.x * c + v.z * s, v.y, -v.x * s + v.z * c};
+}
+
+// 1. Physical Camera & Exposure (EV100)
+struct CameraParams {
+    float aperture = 2.8f;              // f-stop (N)
+    float shutterSpeed = 1.0f / 48.0f;  // 24 fps, 180-degree shutter
+    float iso = 100.0f;
+    float exposureCompensation = 0.0f;  // +/- EV stops
+};
+
+inline float ComputeEV100(const CameraParams& cam) {
+    const float ev100 = std::log2((cam.aperture * cam.aperture) / cam.shutterSpeed * (100.0f / cam.iso));
+    return ev100 - cam.exposureCompensation;
+}
+
+inline float ComputeExposureScale(const CameraParams& cam) {
+    const float maxLuminance = 1.2f * std::pow(2.0f, ComputeEV100(cam));
+    return 1.0f / std::max(maxLuminance, 0.0001f);
+}
+
+// 2. Kelvin Color Temperature -> Linear RGB (Ready for Shader UBOs)
+inline Vec3 KelvinToLinearRGB(float kelvin) {
+    const float temp = std::clamp(kelvin, 1000.0f, 40000.0f) / 100.0f;
+    float r = 1.0f, g = 1.0f, b = 1.0f;
+
+    if (temp <= 66.0f) {
+        r = 1.0f;
+        g = std::clamp((99.4708025861f * std::log(temp) - 161.1195681631f) / 255.0f, 0.0f, 1.0f);
+    } else {
+        r = std::clamp((329.698727446f * std::pow(temp - 60.0f, -0.1332047592f)) / 255.0f, 0.0f, 1.0f);
+        g = std::clamp((288.1221695283f * std::pow(temp - 60.0f, -0.0755148492f)) / 255.0f, 0.0f, 1.0f);
+    }
+
+    if (temp < 66.0f) {
+        b = (temp <= 19.0f)
+                ? 0
